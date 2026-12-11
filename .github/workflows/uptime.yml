@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: Simulate a failing check (to test the incident flow)
+        type: boolean
+        default: false
 permissions:
   issues: write
   contents: read
@@ -18,7 +23,9 @@ jobs:
         run: |
           set +e
           ./check.sh | tee result.txt
-          echo "failed=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          rc=${PIPESTATUS[0]}
+          if [ "${{ inputs.simulate_failure }}" = "true" ]; then echo 'FAIL simulated test-only' | tee -a result.txt; rc=1; fi
+          echo "failed=$rc" >> "$GITHUB_OUTPUT"
       - name: Open or update incident
         if: steps.check.outputs.failed != '0'
         env:
