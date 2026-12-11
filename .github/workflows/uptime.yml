@@ -1,0 +1,35 @@
+name: uptime
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  issues: write
+  contents: read
+concurrency: uptime
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check endpoints
+        id: check
+        run: |
+          set +e
+          ./check.sh | tee result.txt
+          echo "failed=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+      - name: Open or update incident
+        if: steps.check.outputs.failed != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body="$(printf 'Automatic check at %s UTC failed:\n\n```\n%s\n```\nRun: %s/%s/actions/runs/%s' "$(date -u '+%F %T')" "$(cat result.txt)" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+          n=$(gh issue list --label incident --state open --json number --jq '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "desk2app check failing: $(grep FAIL result.txt | awk '{print $2}' | paste -sd, -)" --label incident --body "$body"; fi
+      - name: Close incident when healthy
+        if: steps.check.outputs.failed == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --label incident --state open --json number --jq '.[].number'); do gh issue close "$n" --comment "All checks OK again at $(date -u '+%F %T') UTC."; done
